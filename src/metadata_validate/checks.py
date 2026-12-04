@@ -14,6 +14,11 @@ from .model import Findings, Table, cell_text, is_blank
 # Matched without regard to case.
 MS_EXTENSIONS = (".d.zip", ".mzml", ".raw", ".d")
 
+# How many MS files without a row get a "closest name in the metadata" hint. Finding one
+# compares the name with every unmatched row, so a run of thousands of files in which
+# nothing matches would otherwise take minutes to say so. The first few show the pattern.
+CLOSE_NAME_HINTS = 20
+
 # Values the tools downstream treat as "no value".
 _NA = re.compile(r"^(NA|NULL|#N/A|NaN)$")
 
@@ -184,7 +189,7 @@ def match_replicates(table: Table, by_replicate: dict[str, str], findings: Findi
                     f" (the metadata has {lowered[replicate.lower()]!r}, which differs only "
                     "in upper and lower case)"
                 )
-            else:
+            elif len(items) < CLOSE_NAME_HINTS:
                 close = difflib.get_close_matches(replicate, unmatched, n=1, cutoff=0.6)
                 if close:
                     hint = f" (closest name in the metadata: {close[0]!r})"

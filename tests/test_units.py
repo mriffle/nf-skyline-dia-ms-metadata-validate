@@ -275,6 +275,29 @@ def test_report_settings_are_not_checked_against_a_ragged_table():
     assert [f.code for f in result.of(Level.ERROR)] == ["row-length"]
 
 
+# --------------------------------------------------------------------------- scale
+
+
+def test_a_large_run_in_which_nothing_matches_is_answered_quickly():
+    """Hints are found for the first few missing files only: finding one compares a name
+    with every unmatched row, which for thousands of each took a minute."""
+    import time
+
+    from metadata_validate.checks import CLOSE_NAME_HINTS
+
+    n = 3000
+    ms_files = {None: [f"sample_{i:05}.raw" for i in range(n)]}
+    rows = "".join(f"smpl-{i:05},a\n" for i in range(n))
+    started = time.monotonic()
+    result = validate(("Replicate,Group\n" + rows).encode(), "m.csv", ms_files)
+    assert time.monotonic() - started < 20
+    missing = next(f for f in result.findings if f.code == "missing-replicate")
+    assert len(missing.items) == n
+    hinted = [item for item in missing.items if "closest name" in item]
+    assert len(hinted) == CLOSE_NAME_HINTS
+    assert hinted == list(missing.items[:CLOSE_NAME_HINTS])
+
+
 # ----------------------------------------------------------------------- packaging
 
 
