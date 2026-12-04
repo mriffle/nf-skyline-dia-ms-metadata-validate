@@ -1,0 +1,65 @@
+name: Release
+
+# Publishing a GitHub release builds the image, runs every test against that image, and
+# only then pushes it to quay.io. The release tag must be the package version with a
+# leading "v" (v0.1.0 for version 0.1.0); the image is tagged with the version.
+#
+# Needs two repository secrets: QUAY_USERNAME and QUAY_PASSWORD (a quay.io robot account
+# that may write to quay.io/protio/nf-skyline-dia-ms-metadata-validate).
+
+on:
+  release:
+    types: [published]
+
+env:
+  IMAGE: quay.io/protio/nf-skyline-dia-ms-metadata-validate
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e '.[dev]'
+
+      - name: The tag must match the package version
+        id: version
+        run: |
+          version="$(python -c 'import metadata_validate; print(metadata_validate.__version__)')"
+          declared="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          tag="${GITHUB_REF_NAME}"
+          echo "package version: ${version}; pyproject version: ${declared}; release tag: ${tag}"
+          if [ "v${version}" != "${tag}" ] || [ "${version}" != "${declared}" ]; then
+            echo "::error::The release tag (${tag}) must be v<version>, and the version in pyproject.toml (${declared}) and src/metadata_validate/__init__.py (${version}) must agree."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Build the image
+        run: docker build -t "${IMAGE}:${{ steps.version.outputs.version }}" .
+
+      - name: Pull the image of the tool this program replaces
+        run: docker pull quay.io/mauraisa/dia_qc_report:2.7.0
+
+      - name: Every test, against the image about to be published
+        env:
+          METADATA_VALIDATE_IMAGE: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+          REQUIRE_IMAGE: '1'
+          REQUIRE_DOCKER: '1'
+        run: |
+          ruff check .
+          ruff format --check .
+          pytest
+
+      - name: Log in to quay.io
+        uses: docker/login-action@v3
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_PASSWORD }}
+
+      - name: Push
+        run: docker push "${IMAGE}:${{ steps.version.outputs.version }}"

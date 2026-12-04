@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    # The program itself: lint, the case corpus, the property tests, the unit tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -m "not docker and not image"
+
+  image:
+    # The image as the workflow runs it, and the program against the tools around it:
+    # the validator it replaces and the conversion step that reads its output.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e '.[dev]'
+      - name: Build the image
+        run: docker build -t metadata-validate:ci .
+      - name: Pull the image of the tool this program replaces
+        run: docker pull quay.io/mauraisa/dia_qc_report:2.7.0
+      - name: Image, differential and downstream tests
+        env:
+          METADATA_VALIDATE_IMAGE: metadata-validate:ci
+          REQUIRE_IMAGE: '1'
+          REQUIRE_DOCKER: '1'
+        run: pytest -m "docker or image"
